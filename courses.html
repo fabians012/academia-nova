@@ -1,0 +1,195 @@
+let editId = null;
+
+function getUser() {
+  return JSON.parse(localStorage.getItem("user"));
+}
+
+function load() {
+  fetch("/api/courses")
+    .then(r => r.json())
+    .then(data => {
+      const user = getUser();
+
+      document.getElementById("list").innerHTML = data.map(c => {
+
+        const isFull = c.available <= 0;
+        const isAdmin = user && (user.role === "admin" || user.role === "director");
+
+        return `
+          <div class="card ${isFull ? "full" : ""}">
+
+            <h3>${c.title}</h3>
+            <p>${c.description}</p>
+
+            <small>${c.level} • ${c.duration}</small>
+
+            <div style="margin-top:8px;">
+              <b>Cupos:</b> ${c.used}/${c.capacity}
+            </div>
+
+            ${isFull ? `<b style="color:red;">Curso lleno</b>` : ""}
+
+            <div style="margin-top:10px; display:flex; gap:10px; flex-wrap:wrap;">
+
+              ${!isAdmin ? `<button onclick="inscribir(${c.id})" ${isFull ? "disabled" : ""}>Inscribir</button>` : ""}
+
+              <button onclick="verInscritos(${c.id})">
+                Ver inscritos
+              </button>
+
+              <button onclick="startEdit(${c.id}, \`${safe(c.title)}\`, \`${safe(c.description)}\`, \`${safe(c.level)}\`, \`${safe(c.duration)}\`, ${c.capacity})">
+                Editar
+              </button>
+
+              <button onclick="removeCourse(${c.id})">
+                Eliminar
+              </button>
+
+            </div>
+
+          </div>
+        `;
+      }).join("");
+    });
+}
+
+function inscribir(course_id) {
+  const user = getUser();
+  if (!user) return alert("Debes iniciar sesión");
+
+  fetch("/api/inscriptions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ user_id: user.id, course_id })
+  })
+  .then(r => r.json())
+  .then(data => {
+    if (data.success) {
+      window.location.href =
+        "/voucher.html?voucher=" + data.voucher + "&course=" + course_id;
+    } else {
+      alert(data.message || "Error en inscripción");
+    }
+  });
+}
+
+function verInscritos(course_id) {
+
+  Promise.all([
+    fetch("/api/inscriptions/course/" + course_id).then(r => r.json()),
+    fetch("/api/courses/" + course_id).then(r => r.json())
+  ])
+  .then(([data, course]) => {
+
+    const name = course?.title || "Curso";
+
+    let html = `
+      <div class="card">
+        <h2>Inscritos del curso | ${name}</h2>
+        <button onclick="load()">Volver</button>
+        <button onclick="exportExcel(${course_id})">Exportar Excel</button>
+      </div>
+    `;
+
+    if (!data.length) {
+      html += `
+        <div class="card">
+          <p>No hay inscritos aún</p>
+        </div>
+      `;
+    } else {
+      html += data.map(i => `
+        <div class="card">
+          <b>Usuario:</b> ${i.username}<br>
+          <b>Voucher:</b> ${i.voucher_code}<br>
+          <b>Fecha:</b> ${i.inscription_date}<br>
+          <button onclick="deleteInscription(${i.id}, ${course_id})">
+            Eliminar
+          </button>
+        </div>
+      `).join("");
+    }
+
+    document.getElementById("list").innerHTML = html;
+  });
+}
+
+function deleteInscription(id, course_id) {
+  if (!confirm("¿Eliminar inscripción?")) return;
+
+  fetch("/api/inscriptions/" + id, {
+    method: "DELETE"
+  }).then(() => verInscritos(course_id));
+}
+
+function exportExcel(course_id) {
+  window.open("/api/inscriptions/export/" + course_id, "_blank");
+}
+
+function createOrUpdate() {
+  const data = {
+    title: title.value,
+    description: description.value,
+    level: level.value,
+    duration: duration.value,
+    capacity: Number(capacity.value)
+  };
+
+  if (editId) {
+    fetch("/api/courses/" + editId, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data)
+    }).then(() => {
+      editId = null;
+      clearForm();
+      load();
+    });
+  } else {
+    fetch("/api/courses", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data)
+    }).then(() => {
+      clearForm();
+      load();
+    });
+  }
+}
+
+function startEdit(id, t, d, l, dur, cap) {
+  editId = id;
+
+  title.value = t;
+  description.value = d;
+  level.value = l;
+  duration.value = dur;
+  capacity.value = cap;
+}
+
+function removeCourse(id) {
+  fetch("/api/courses/" + id, { method: "DELETE" })
+    .then(() => load());
+}
+
+function clearForm() {
+  title.value = "";
+  description.value = "";
+  level.value = "";
+  duration.value = "";
+  capacity.value = "";
+}
+
+function goDashboard() {
+  window.location.href = "/dashboard";
+}
+
+function safe(text) {
+  return String(text || "")
+    .replace(/`/g, "")
+    .replace(/\$/g, "")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+load();

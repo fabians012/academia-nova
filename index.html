@@ -1,0 +1,157 @@
+let selected = [];
+let myCourses = [];
+
+document.addEventListener("DOMContentLoaded", () => {
+  init();
+});
+
+async function init() {
+  const user = JSON.parse(localStorage.getItem("user"));
+
+  if (!user) return (window.location = "/login");
+
+  await loadMyCourses(user.id);
+  await loadCourses();
+  updateUI();
+  setUserBadge(user);
+}
+
+function setUserBadge(user) {
+  const badge = document.getElementById("userBadge");
+  if (!badge) return;
+
+  const roleText =
+    user.role === "admin"
+      ? "Admin"
+      : user.role === "director"
+        ? "Director"
+        : "Alumno";
+
+  badge.innerText = `Bienvenido ${user.username} (${roleText})`;
+}
+
+async function loadMyCourses(userId) {
+  try {
+    const res = await fetch("/api/inscriptions/user/" + userId);
+    const data = await res.json();
+    myCourses = Array.isArray(data) ? data.map(i => i.course_id) : [];
+  } catch (err) {
+    myCourses = [];
+  }
+}
+
+async function loadCourses() {
+  const res = await fetch("/api/courses");
+  const data = await res.json();
+
+  document.getElementById("courses").innerHTML = data.map(c => {
+
+    const isSelected = selected.includes(c.id);
+    const isInscribed = myCourses.includes(c.id);
+
+    const used = c.used || 0;
+    const capacity = c.capacity || 0;
+
+    const percent = capacity > 0 ? Math.round((used / capacity) * 100) : 0;
+    const isFull = capacity > 0 && used >= capacity;
+
+    const disabled = isFull || isInscribed;
+
+    return `
+      <div class="card course-card ${isSelected ? "selected" : ""} ${isFull ? "full" : ""} ${isInscribed ? "inscribed" : ""}"
+        onclick="${disabled ? "" : `toggleCourse(${c.id})`}">
+
+        <h3>${c.title}</h3>
+        <p>${c.description}</p>
+
+        <small>${c.level} • ${c.duration}</small>
+
+        <div style="margin-top:8px;">
+          <b>Cupos:</b> ${used}/${capacity}
+        </div>
+
+        <div class="bar">
+          <div class="fill" style="width:${percent}%"></div>
+        </div>
+
+        ${
+          isInscribed
+            ? `<b style="color:lime;">✔ Inscrito</b>`
+            : isFull
+              ? `<b style="color:red;">Curso lleno</b>`
+              : `<small style="color:#666;">Disponible</small>`
+        }
+
+      </div>
+    `;
+  }).join("");
+}
+
+function toggleCourse(id) {
+  if (myCourses.includes(id)) return;
+
+  if (selected.includes(id)) {
+    selected = selected.filter(i => i !== id);
+  } else {
+    if (selected.length >= 3) return alert("Máximo 3 cursos");
+    selected.push(id);
+  }
+
+  updateUI();
+  loadCourses();
+}
+
+function updateUI() {
+  const counter = document.getElementById("counter");
+  const list = document.getElementById("selectedList");
+  const btn = document.getElementById("inscribirBtn");
+
+  if (counter) counter.innerText = selected.length;
+
+  if (list) {
+    list.innerHTML = selected.map(id => `<div>Curso ID: ${id}</div>`).join("");
+  }
+
+  if (btn) btn.disabled = selected.length === 0;
+}
+
+async function inscribirSeleccion() {
+  const user = JSON.parse(localStorage.getItem("user"));
+
+  if (!user) return alert("Debes iniciar sesión");
+  if (selected.length === 0) return alert("Selecciona al menos un curso");
+
+  const results = [];
+
+  for (const course_id of selected) {
+
+    const res = await fetch("/api/inscriptions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        user_id: user.id,
+        course_id
+      })
+    });
+
+    const data = await res.json();
+
+    if (data.success) {
+      results.push({
+        voucher: data.voucher,
+        course_id: course_id
+      });
+    }
+  }
+
+  if (results.length > 0) {
+
+    const payload = encodeURIComponent(JSON.stringify(results));
+
+    window.location =
+      `/voucher.html?data=${payload}`;
+
+  } else {
+    alert("Error en inscripción");
+  }
+}

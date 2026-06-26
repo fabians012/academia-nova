@@ -1,0 +1,32 @@
+const db = require("../config/db");
+
+exports.create = (data, cb) => {
+  db.query("INSERT INTO inscriptions SET ?", data, cb);
+};
+
+exports.findByUserAndCourse = (user_id, course_id, cb) => {
+  db.query(
+    "SELECT * FROM inscriptions WHERE user_id=? AND course_id=?",
+    [user_id, course_id],
+    cb
+  );
+};
+
+exports.getByCourse = (course_id, cb) => {
+  db.query(
+    `SELECT 
+        i.id,
+        i.user_id,
+        i.course_id,
+        i.voucher_code,
+        i.inscription_date,
+        u.username,
+        c.title
+     FROM inscriptions i
+     JOIN users u ON u.id = i.user_id
+     JOIN courses c ON c.id = i.course_id
+     WHERE i.course_id = ?`,
+    [course_id],
+    cb
+  );
+};
